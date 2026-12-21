@@ -211,6 +211,7 @@ jobs:
 
       - name: Retry Vault secrets after OIDC transport failure
         id: vault_retry
+        continue-on-error: true
         if: ${{ github.event_name != 'pull_request' && steps.vault_primary.outcome == 'failure' }}
         uses: hashicorp/vault-action@v2
         with:
