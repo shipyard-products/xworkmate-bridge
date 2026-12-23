@@ -158,3 +158,9 @@ Optional workflow input:
   `ACP_AGENT_ADAPTER_AUTH_TOKEN=... xworkmate-go-core adapter acp-agent --command dsh --args "--profile acp" --provider-id deepseek-harness --listen 127.0.0.1:8795`
 - `OUTPUT_DIR`: optional output directory for `make build`
 - `OUTPUT_PATH`: optional explicit build path for `make build`
+
+## License
+
+`LicenseRef-MITNC-1.0`
+
+- Supplemental addendum: [LICENSE-MITNC-1.0](LICENSE-MITNC-1.0) (NO CLAUDE License / `MITNC-1.0`, referencing <https://github.com/the-shop/mitnc>; applies to Shipyard Products original works and modifications only while preserving upstream/third-party notices).
