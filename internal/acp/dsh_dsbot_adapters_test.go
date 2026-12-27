@@ -279,3 +279,105 @@ func TestDSHRoutingAndSessionExecution(t *testing.T) {
 		t.Fatalf("expected cancel accepted true, got %#v", taskCancelRes)
 	}
 }
+
+func TestDSHAdapterLLMGatewayMultiTurnAndError(t *testing.T) {
+	var (
+		capturedPaths   []string
+		capturedAuth    []string
+		capturedModels  []string
+		capturedLengths []int
+	)
+	callCount := 0
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet && r.URL.Path == "/v1/models" {
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(`{"data":[{"id":"gemini-3.5-flash-lite"}]}`))
+			return
+		}
+		capturedPaths = append(capturedPaths, r.URL.Path)
+		capturedAuth = append(capturedAuth, r.Header.Get("Authorization"))
+		var req struct {
+			Model    string              `json:"model"`
+			Messages []map[string]string `json:"messages"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			t.Errorf("decode request: %v", err)
+		}
+		capturedModels = append(capturedModels, req.Model)
+		capturedLengths = append(capturedLengths, len(req.Messages))
+		callCount++
+		reply := "first-reply"
+		if callCount == 2 {
+			reply = "second-reply"
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"choices": []map[string]any{
+				{"message": map[string]any{"role": "assistant", "content": reply}},
+			},
+		})
+	}))
+	defer server.Close()
+
+	t.Setenv("XWORKMATE_LLM_GATEWAY_URL", server.URL)
+	t.Setenv("XWORKMATE_TENANT_VIRTUAL_KEY", "vk-test-123")
+	t.Setenv("BRIDGE_LLM_DEFAULT_MODEL", "gemini-3.5-flash-lite")
+
+	adapter := newDSHAdapter(syncedProvider{
+		ProviderID: "dsh",
+		Label:      "DeepSeek Harness",
+		Endpoint:   "http://127.0.0.1:1", // unused when LLM gateway is configured
+		Enabled:    true,
+	})
+
+	probe := adapter.Probe(context.Background())
+	if !probe.Available {
+		t.Fatalf("expected gateway probe available, got %#v", probe)
+	}
+
+	res1, err := adapter.StartSession(context.Background(), "llm-sess-1", "llm-th-1", map[string]any{
+		"taskPrompt": "Hello",
+	}, nil)
+	if err != nil {
+		t.Fatalf("StartSession error: %v", err)
+	}
+	if res1["output"] != "first-reply" || res1["target"] != "gateway" {
+		t.Fatalf("unexpected res1: %#v", res1)
+	}
+
+	res2, err := adapter.SendMessage(context.Background(), "llm-sess-1", "llm-th-1", map[string]any{
+		"taskPrompt": "Follow up",
+	}, nil)
+	if err != nil {
+		t.Fatalf("SendMessage error: %v", err)
+	}
+	if res2["output"] != "second-reply" {
+		t.Fatalf("unexpected res2: %#v", res2)
+	}
+
+	if len(capturedPaths) != 2 || capturedPaths[0] != "/v1/chat/completions" || capturedPaths[1] != "/v1/chat/completions" {
+		t.Fatalf("unexpected paths: %v", capturedPaths)
+	}
+	if capturedAuth[0] != "Bearer vk-test-123" || capturedModels[0] != "gemini-3.5-flash-lite" {
+		t.Fatalf("unexpected auth/model: %v / %v", capturedAuth, capturedModels)
+	}
+	if capturedLengths[0] != 1 || capturedLengths[1] != 3 {
+		t.Fatalf("expected history lengths [1 3], got %v", capturedLengths)
+	}
+
+	// Non-2xx upstream must propagate an error (no fake stub).
+	errServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		_, _ = w.Write([]byte(`{"error":"upstream down"}`))
+	}))
+	defer errServer.Close()
+
+	_, err = adapter.StartSession(context.Background(), "llm-sess-err", "llm-th-err", map[string]any{
+		"taskPrompt":       "Fail me",
+		"aiGatewayBaseUrl": errServer.URL + "/v1",
+		"aiGatewayApiKey":  "vk-override",
+	}, nil)
+	if err == nil {
+		t.Fatal("expected error for 502 upstream response, got nil")
+	}
+}

@@ -81,6 +81,36 @@ func (a *dshAdapter) Metadata() map[string]any {
 }
 
 func (a *dshAdapter) Probe(ctx context.Context) ProviderProbeResult {
+	if baseURL, apiKey, _ := resolveLLMGatewayConfig(nil); baseURL != "" {
+		modelsURL := joinOpenAIPath(baseURL, "/models")
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, modelsURL, nil)
+		if err != nil {
+			return ProviderProbeResult{Available: false, Status: err.Error()}
+		}
+		if apiKey != "" {
+			req.Header.Set("Authorization", "Bearer "+apiKey)
+		}
+		resp, err := a.client.Do(req)
+		if err != nil {
+			healthURL := strings.TrimRight(strings.TrimSuffix(strings.TrimRight(strings.TrimSpace(baseURL), "/"), "/v1"), "/") + "/health"
+			reqHealth, errHealth := http.NewRequestWithContext(ctx, http.MethodGet, healthURL, nil)
+			if errHealth == nil {
+				respHealth, errHealthDo := a.client.Do(reqHealth)
+				if errHealthDo == nil {
+					_ = respHealth.Body.Close()
+					if respHealth.StatusCode < 500 {
+						return ProviderProbeResult{Available: true, Status: "ok"}
+					}
+				}
+			}
+			return ProviderProbeResult{Available: false, Status: "llm gateway unreachable: " + err.Error()}
+		}
+		defer resp.Body.Close()
+		if resp.StatusCode < 500 {
+			return ProviderProbeResult{Available: true, Status: "ok"}
+		}
+		return ProviderProbeResult{Available: false, Status: fmt.Sprintf("status code: %d", resp.StatusCode)}
+	}
 	if a.endpoint == "" {
 		return ProviderProbeResult{Available: false, Status: "endpoint not configured"}
 	}
@@ -140,34 +170,45 @@ func (a *dshAdapter) StartSession(
 		})
 	}
 
-	payload := map[string]any{
-		"jsonrpc": "2.0",
-		"id":      fmt.Sprintf("dsh-%d", time.Now().UnixNano()),
-		"method":  "session/new",
-		"params": map[string]any{
-			"sessionId":        sessionID,
-			"threadId":         threadID,
-			"prompt":           prompt,
-			"cwd":              cwd,
-			"model":            model,
-			"workingDirectory": cwd,
-		},
+	baseURL, apiKey, llmModel := resolveLLMGatewayConfig(params)
+	var (
+		result map[string]any
+		err    error
+	)
+	if baseURL != "" {
+		result, err = a.dispatchLLMGateway(ctx, sessionID, threadID, prompt, baseURL, apiKey, llmModel)
+	} else {
+		payload := map[string]any{
+			"jsonrpc": "2.0",
+			"id":      fmt.Sprintf("dsh-%d", time.Now().UnixNano()),
+			"method":  "session/new",
+			"params": map[string]any{
+				"sessionId":        sessionID,
+				"threadId":         threadID,
+				"prompt":           prompt,
+				"cwd":              cwd,
+				"model":            model,
+				"workingDirectory": cwd,
+			},
+		}
+		result, err = a.dispatchHTTP(ctx, payload, sink)
 	}
-
-	result, err := a.dispatchHTTP(ctx, payload, sink)
 	if err != nil {
 		return nil, err
 	}
 
 	a.mu.Lock()
-	a.sessions[sessionID] = map[string]any{
-		"sessionId": sessionID,
-		"threadId":  threadID,
-		"prompt":    prompt,
-		"status":    "completed",
-		"result":    result,
-		"updatedAt": time.Now(),
+	sess, exists := a.sessions[sessionID]
+	if !exists {
+		sess = map[string]any{}
+		a.sessions[sessionID] = sess
 	}
+	sess["sessionId"] = sessionID
+	sess["threadId"] = threadID
+	sess["prompt"] = prompt
+	sess["status"] = "completed"
+	sess["result"] = result
+	sess["updatedAt"] = time.Now()
 	a.mu.Unlock()
 
 	if sink != nil {
@@ -210,18 +251,26 @@ func (a *dshAdapter) SendMessage(
 		})
 	}
 
-	payload := map[string]any{
-		"jsonrpc": "2.0",
-		"id":      fmt.Sprintf("dsh-msg-%d", time.Now().UnixNano()),
-		"method":  "session/prompt",
-		"params": map[string]any{
-			"sessionId": sessionID,
-			"threadId":  threadID,
-			"prompt":    prompt,
-		},
+	baseURL, apiKey, llmModel := resolveLLMGatewayConfig(params)
+	var (
+		result map[string]any
+		err    error
+	)
+	if baseURL != "" {
+		result, err = a.dispatchLLMGateway(ctx, sessionID, threadID, prompt, baseURL, apiKey, llmModel)
+	} else {
+		payload := map[string]any{
+			"jsonrpc": "2.0",
+			"id":      fmt.Sprintf("dsh-msg-%d", time.Now().UnixNano()),
+			"method":  "session/prompt",
+			"params": map[string]any{
+				"sessionId": sessionID,
+				"threadId":  threadID,
+				"prompt":    prompt,
+			},
+		}
+		result, err = a.dispatchHTTP(ctx, payload, sink)
 	}
-
-	result, err := a.dispatchHTTP(ctx, payload, sink)
 	if err != nil {
 		return nil, err
 	}
@@ -258,6 +307,10 @@ func (a *dshAdapter) CancelSession(ctx context.Context, sessionID string) error 
 	}
 	a.mu.Unlock()
 
+	if baseURL, _, _ := resolveLLMGatewayConfig(nil); baseURL != "" {
+		return nil
+	}
+
 	payload := map[string]any{
 		"jsonrpc": "2.0",
 		"id":      fmt.Sprintf("dsh-cancel-%d", time.Now().UnixNano()),
@@ -274,6 +327,10 @@ func (a *dshAdapter) CloseSession(ctx context.Context, sessionID string) error {
 	a.mu.Lock()
 	delete(a.sessions, sessionID)
 	a.mu.Unlock()
+
+	if baseURL, _, _ := resolveLLMGatewayConfig(nil); baseURL != "" {
+		return nil
+	}
 
 	payload := map[string]any{
 		"jsonrpc": "2.0",
@@ -333,4 +390,151 @@ func (a *dshAdapter) dispatchHTTP(
 		return result, nil
 	}
 	return nil, fmt.Errorf("dsh response missing successful result")
+}
+
+func resolveLLMGatewayConfig(params map[string]any) (baseURL, apiKey, model string) {
+	for _, candidate := range []string{
+		shared.StringArg(params, "aiGatewayBaseUrl", ""),
+		os.Getenv("BRIDGE_LLM_GATEWAY_URL"),
+		os.Getenv("XWORKMATE_LLM_GATEWAY_URL"),
+	} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			baseURL = trimmed
+			break
+		}
+	}
+	for _, candidate := range []string{
+		shared.StringArg(params, "aiGatewayApiKey", ""),
+		os.Getenv("BRIDGE_LLM_GATEWAY_API_KEY"),
+		os.Getenv("XWORKMATE_TENANT_VIRTUAL_KEY"),
+	} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			apiKey = trimmed
+			break
+		}
+	}
+	for _, candidate := range []string{
+		shared.StringArg(params, "model", ""),
+		os.Getenv("BRIDGE_LLM_DEFAULT_MODEL"),
+		"gemini-3.5-flash-lite",
+	} {
+		if trimmed := strings.TrimSpace(candidate); trimmed != "" {
+			model = trimmed
+			break
+		}
+	}
+	return baseURL, apiKey, model
+}
+
+func joinOpenAIPath(baseURL, suffix string) string {
+	trimmedBase := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	trimmedSuffix := "/" + strings.TrimLeft(suffix, "/")
+	if strings.HasSuffix(trimmedBase, "/v1") {
+		return trimmedBase + trimmedSuffix
+	}
+	return trimmedBase + "/v1" + trimmedSuffix
+}
+
+func (a *dshAdapter) dispatchLLMGateway(
+	ctx context.Context,
+	sessionID string,
+	threadID string,
+	prompt string,
+	baseURL string,
+	apiKey string,
+	model string,
+) (map[string]any, error) {
+	if strings.TrimSpace(prompt) == "" {
+		return nil, fmt.Errorf("prompt is required")
+	}
+
+	a.mu.Lock()
+	var history []map[string]string
+	if sess, ok := a.sessions[sessionID]; ok {
+		if existing, ok := sess["messages"].([]map[string]string); ok {
+			history = make([]map[string]string, len(existing))
+			copy(history, existing)
+		}
+	}
+	a.mu.Unlock()
+
+	history = append(history, map[string]string{
+		"role":    "user",
+		"content": prompt,
+	})
+
+	reqBody := map[string]any{
+		"model":    model,
+		"messages": history,
+		"stream":   false,
+	}
+	bodyBytes, err := json.Marshal(reqBody)
+	if err != nil {
+		return nil, err
+	}
+
+	chatURL := joinOpenAIPath(baseURL, "/chat/completions")
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, chatURL, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
+
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("llm gateway request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("llm gateway read failed: %w", err)
+	}
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		return nil, fmt.Errorf("llm gateway returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(respBytes)))
+	}
+
+	var parsed struct {
+		Choices []struct {
+			Message struct {
+				Content string `json:"content"`
+			} `json:"message"`
+		} `json:"choices"`
+	}
+	if err := json.Unmarshal(respBytes, &parsed); err != nil {
+		return nil, fmt.Errorf("llm gateway decode failed: %w", err)
+	}
+	if len(parsed.Choices) == 0 || strings.TrimSpace(parsed.Choices[0].Message.Content) == "" {
+		return nil, fmt.Errorf("llm gateway returned empty assistant message")
+	}
+	content := parsed.Choices[0].Message.Content
+
+	updatedHistory := append(history, map[string]string{
+		"role":    "assistant",
+		"content": content,
+	})
+	a.mu.Lock()
+	sess, ok := a.sessions[sessionID]
+	if !ok {
+		sess = map[string]any{}
+		a.sessions[sessionID] = sess
+	}
+	sess["messages"] = updatedHistory
+	a.mu.Unlock()
+
+	return map[string]any{
+		"ok":        true,
+		"success":   true,
+		"sessionId": sessionID,
+		"threadId":  threadID,
+		"provider":  "dsh",
+		"target":    "gateway",
+		"model":     model,
+		"output":    content,
+		"summary":   content,
+		"status":    "completed",
+	}, nil
 }
