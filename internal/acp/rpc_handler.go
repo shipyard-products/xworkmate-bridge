@@ -13,9 +13,15 @@ import (
 	"github.com/pion/webrtc/v4"
 )
 
-func (s *Server) handleRequest(request shared.RPCRequest, notify func(map[string]any)) (map[string]any, *shared.RPCError) {
+func (s *Server) handleRequest(ctx context.Context, request shared.RPCRequest, notify func(map[string]any)) (map[string]any, *shared.RPCError) {
 	method := strings.TrimSpace(request.Method)
-	ctx := context.Background()
+	if ctx == nil {
+		ctx = context.Background()
+	}
+
+	if strings.HasPrefix(method, "xworkmate.sync.") {
+		return s.handleSyncRPC(ctx, method, request.Params)
+	}
 
 	switch method {
 	case "health":

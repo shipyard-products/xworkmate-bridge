@@ -13,8 +13,49 @@ import (
 	"sync/atomic"
 	"time"
 
+	"xworkmate-bridge/internal/service"
 	"xworkmate-bridge/internal/shared"
 )
+
+type rpcContextKey string
+
+const (
+	principalContextKey      rpcContextKey = "xworkmate_rpc_principal"
+	rawBearerTokenContextKey rpcContextKey = "xworkmate_rpc_raw_bearer_token"
+)
+
+func withAuthContext(ctx context.Context, principal service.Principal, rawBearerToken string) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	ctx = context.WithValue(ctx, principalContextKey, principal)
+	ctx = context.WithValue(ctx, rawBearerTokenContextKey, rawBearerToken)
+	return ctx
+}
+
+func principalFromContext(ctx context.Context) (service.Principal, bool) {
+	if ctx == nil {
+		return service.Principal{}, false
+	}
+	p, ok := ctx.Value(principalContextKey).(service.Principal)
+	return p, ok
+}
+
+func rawBearerTokenFromContext(ctx context.Context) string {
+	if ctx == nil {
+		return ""
+	}
+	tok, _ := ctx.Value(rawBearerTokenContextKey).(string)
+	return tok
+}
+
+func extractBearerToken(header string) string {
+	trimmed := strings.TrimSpace(header)
+	if strings.HasPrefix(strings.ToLower(trimmed), "bearer ") {
+		return strings.TrimSpace(trimmed[len("Bearer "):])
+	}
+	return ""
+}
 
 var httpSSEKeepaliveInterval = 20 * time.Second
 
@@ -77,13 +118,15 @@ func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		shared.WriteJSONError(w, nil, http.StatusForbidden, -32003, fmt.Sprintf("origin not allowed: %s", origin))
 		return
 	}
-	if !s.authorized(r) {
+	principal, ok := s.authorizeWithPrincipal(r)
+	if !ok {
 		shared.WriteJSONError(w, nil, http.StatusUnauthorized, -32001, "missing bearer authorization")
 		return
 	}
+	wsCtx := withAuthContext(r.Context(), principal, extractBearerToken(r.Header.Get("Authorization")))
 	upgrader := shared.StandardWSUpgrader
 	upgrader.CheckOrigin = func(req *http.Request) bool {
-		return shared.OriginAllowed(req.Header.Get("Origin"), s.allowedOrigins) && s.authorized(req)
+		return shared.OriginAllowed(req.Header.Get("Origin"), s.allowedOrigins)
 	}
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -108,7 +151,7 @@ func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 			notify(shared.ErrorEnvelope(nil, -32700, err.Error()))
 			continue
 		}
-		response, rpcErr := s.handleRequest(request, notify)
+		response, rpcErr := s.handleRequest(wsCtx, request, notify)
 		if request.ID == nil {
 			continue
 		}
@@ -177,10 +220,12 @@ func (s *Server) handleRPCWithTransform(
 	}
 	r.Body = io.NopCloser(bytes.NewBuffer(payload))
 
-	if !s.authorized(r) {
+	principal, ok := s.authorizeWithPrincipal(r)
+	if !ok {
 		shared.WriteJSONError(w, nil, http.StatusUnauthorized, -32001, "missing bearer authorization")
 		return
 	}
+	rpcCtx := withAuthContext(r.Context(), principal, extractBearerToken(r.Header.Get("Authorization")))
 	request, err := shared.DecodeRPCRequest(payload)
 	if err != nil {
 		shared.WriteJSONError(w, nil, http.StatusBadRequest, -32700, err.Error())
@@ -260,7 +305,7 @@ func (s *Server) handleRPCWithTransform(
 	defer stopKeepalive()
 	defer streamWriter.close()
 
-	response, rpcErr := s.handleRequest(request, writeNotification)
+	response, rpcErr := s.handleRequest(rpcCtx, request, writeNotification)
 	stopKeepalive()
 	if request.ID == nil {
 		if stream {
@@ -571,6 +616,28 @@ func isGatewayExecutionTarget(value string) bool {
 
 func isOpenClawProvider(value string) bool {
 	return strings.EqualFold(strings.TrimSpace(value), "openclaw")
+}
+
+func (s *Server) authorizeWithPrincipal(r *http.Request) (service.Principal, bool) {
+	if s == nil || r == nil {
+		return service.Principal{}, false
+	}
+	if s.authService == nil {
+		return service.Principal{}, true
+	}
+	authHeader := r.Header.Get("Authorization")
+	if credSvc, ok := s.authService.(*service.CredentialTokenAuthService); ok {
+		return credSvc.ResolveAuthorizationHeader(authHeader)
+	}
+	if !s.authorized(r) {
+		return service.Principal{}, false
+	}
+	if resolver, ok := s.authService.(service.PrincipalResolver); ok {
+		if principal, resolved := resolver.ResolveAuthorizationHeader(authHeader); resolved {
+			return principal, true
+		}
+	}
+	return service.Principal{}, true
 }
 
 func (s *Server) authorized(r *http.Request) bool {

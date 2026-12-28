@@ -2,6 +2,7 @@ package acp
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -42,7 +43,7 @@ func RunStdio(input io.Reader, output io.Writer) {
 			writeMessage(shared.ErrorEnvelope(nil, -32700, err.Error()))
 			continue
 		}
-		response, rpcErr := server.handleRequest(request, writeMessage)
+		response, rpcErr := server.handleRequest(context.Background(), request, writeMessage)
 		if request.ID == nil {
 			continue
 		}

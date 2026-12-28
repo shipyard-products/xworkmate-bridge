@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"path/filepath"
 	"testing"
 
@@ -66,7 +67,7 @@ func TestSystemLogsConnectsProductionGatewayForStatus(t *testing.T) {
 
 	server := NewServer()
 
-	result, rpcErr := server.handleRequest(
+	result, rpcErr := server.handleRequest(context.Background(),
 		shared.RPCRequest{
 			ID:     "status",
 			Method: "system.logs",
@@ -84,7 +85,7 @@ func TestSystemLogsConnectsProductionGatewayForStatus(t *testing.T) {
 		t.Fatalf("expected one gateway connect attempt, got %d", got)
 	}
 
-	result, rpcErr = server.handleRequest(
+	result, rpcErr = server.handleRequest(context.Background(),
 		shared.RPCRequest{
 			ID:     "status-again",
 			Method: "system.logs",
@@ -120,7 +121,7 @@ func TestProductionGatewayReconnectsWithSharedTokenAfterDeviceTokenMismatch(t *t
 	saveBridgeGatewayDeviceToken("stale-device-token")
 	server := NewServer()
 
-	result, rpcErr := server.handleRequest(
+	result, rpcErr := server.handleRequest(context.Background(),
 		shared.RPCRequest{
 			ID:     "status",
 			Method: "system.logs",
@@ -161,7 +162,7 @@ func TestProductionGatewayReconnectPrefersAIWorkspaceToken(t *testing.T) {
 	saveBridgeGatewayDeviceToken("stale-device-token")
 	server := NewServer()
 
-	result, rpcErr := server.handleRequest(
+	result, rpcErr := server.handleRequest(context.Background(),
 		shared.RPCRequest{
 			ID:     "status",
 			Method: "system.logs",
@@ -198,7 +199,7 @@ func TestProductionGatewayDoesNotUseInternalServiceTokenFallback(t *testing.T) {
 	saveBridgeGatewayDeviceToken("stale-device-token")
 	server := NewServer()
 
-	result, rpcErr := server.handleRequest(
+	result, rpcErr := server.handleRequest(context.Background(),
 		shared.RPCRequest{
 			ID:     "status",
 			Method: "system.logs",

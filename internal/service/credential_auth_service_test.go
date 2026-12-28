@@ -31,3 +31,20 @@ func TestCredentialTokenAuthServiceFailsClosed(t *testing.T) {
 		t.Fatal("missing introspection configuration must not authorize")
 	}
 }
+
+func TestCredentialTokenAuthServiceResolvesPrincipal(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"active":true,"accountId":"acc-1","tenantId":"tenant-alpha","credentialId":"cred-9"}`))
+	}))
+	defer server.Close()
+
+	svc := NewCredentialTokenAuthService(server.URL, "accounts-service-token")
+	principal, ok := svc.ResolveAuthorizationHeader("Bearer user-token")
+	if !ok {
+		t.Fatal("expected principal to resolve")
+	}
+	if !principal.Active || principal.AccountID != "acc-1" || principal.TenantID != "tenant-alpha" || principal.CredentialID != "cred-9" {
+		t.Fatalf("unexpected principal: %+v", principal)
+	}
+}

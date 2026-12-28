@@ -79,6 +79,7 @@ func NewServer() *Server {
 		qmdMCPClient:          newQMDMCPClient(),
 		allowedOrigins:        shared.ParseAllowedOrigins(shared.EnvOrDefault("ACP_ALLOWED_ORIGINS", "https://xworkmate.svc.plus,http://localhost:*,http://127.0.0.1:*")),
 		authService:           authService,
+		syncStore:             NewSyncStore("", nil),
 		openClawGate:          newOpenClawGatewayAdmissionGate(config),
 		taskRouter: newDistributedTaskRouter(distributedTaskRouterConfig{
 			Config: config,

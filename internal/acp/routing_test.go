@@ -55,11 +55,11 @@ func (s *Server) executeSessionTask(t task) (map[string]any, *shared.RPCError) {
 	if t.req.Method == "" {
 		t.req.Method = "session.start"
 	}
-	response, rpcErr := s.handleRequest(t.req, t.notify)
+	response, rpcErr := s.handleRequest(context.Background(), t.req, t.notify)
 	if rpcErr != nil || strings.TrimSpace(shared.StringArg(response, "status", "")) != string(TaskStateRunning) {
 		return response, rpcErr
 	}
-	return s.handleRequest(shared.RPCRequest{
+	return s.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.tasks.get",
 		Params: map[string]any{
 			"sessionId":                  shared.StringArg(response, "sessionId", ""),
@@ -733,7 +733,7 @@ func TestGatewayRequestForwardsOpenClawSkillsStatus(t *testing.T) {
 	t.Setenv("BRIDGE_AUTH_TOKEN", "bridge-token")
 
 	server := NewServer()
-	connected, rpcErr := server.handleRequest(shared.RPCRequest{
+	connected, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.gateway.connect",
 		Params: map[string]any{
 			"runtimeId":         "app-runtime",
@@ -747,7 +747,7 @@ func TestGatewayRequestForwardsOpenClawSkillsStatus(t *testing.T) {
 		t.Fatalf("expected gateway connect ok, got %#v", connected)
 	}
 
-	response, rpcErr := server.handleRequest(shared.RPCRequest{
+	response, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.gateway.request",
 		Params: map[string]any{
 			"runtimeId": "app-runtime",
@@ -803,7 +803,7 @@ func TestGatewayRequestSkillsStatusAutoConnectsOpenClaw(t *testing.T) {
 	t.Cleanup(resetBridgeGatewayIdentityForTest)
 
 	server := NewServer()
-	response, rpcErr := server.handleRequest(shared.RPCRequest{
+	response, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.gateway.request",
 		Params: map[string]any{
 			"runtimeId": "app-runtime",
@@ -878,7 +878,7 @@ func TestHandleSessionPrepareFallsBackWhenGatewayMethodUnsupported(t *testing.T)
 	t.Setenv("BRIDGE_AUTH_TOKEN", "bridge-token")
 
 	server := NewServer()
-	response, rpcErr := server.handleRequest(
+	response, rpcErr := server.handleRequest(context.Background(),
 		shared.RPCRequest{
 			Method: "xworkmate.session.prepare",
 			Params: map[string]any{
@@ -1184,7 +1184,7 @@ func TestInternalJobsSubmitCompletesAndReportsStats(t *testing.T) {
 		Enabled:    true,
 	})
 
-	submitted, rpcErr := server.handleRequest(shared.RPCRequest{
+	submitted, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.jobs.submit",
 		Params: map[string]any{
 			"providerId":        "opencode",
@@ -1244,7 +1244,7 @@ func TestInternalJobWebhookRetriesUntilSuccess(t *testing.T) {
 	}))
 	defer callbackServer.Close()
 
-	submitted, rpcErr := server.handleRequest(shared.RPCRequest{
+	submitted, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.jobs.submit",
 		Params: map[string]any{
 			"providerId":       "opencode",
@@ -1282,7 +1282,7 @@ func TestInternalToolsInvokeUsesOpenClawHTTPProxy(t *testing.T) {
 	t.Setenv("OPENCLAW_TOOLS_TOKEN", "tool-token")
 
 	server := NewServer()
-	response, rpcErr := server.handleRequest(shared.RPCRequest{
+	response, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.tools.invoke",
 		Params: map[string]any{
 			"tool":   "message",
@@ -1584,7 +1584,7 @@ func TestSessionCloseReturnsAcceptedAndClosedState(t *testing.T) {
 	threadID := "thread-close-contract"
 	_ = server.getOrCreateSession(sessionID, threadID)
 
-	response, rpcErr := server.handleRequest(shared.RPCRequest{
+	response, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "session.close",
 		Params: map[string]any{
 			"sessionId": sessionID,
@@ -1601,7 +1601,7 @@ func TestSessionCloseReturnsAcceptedAndClosedState(t *testing.T) {
 		t.Fatalf("expected closed=true for existing session, got %#v", response)
 	}
 
-	response, rpcErr = server.handleRequest(shared.RPCRequest{
+	response, rpcErr = server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "session.close",
 		Params: map[string]any{
 			"sessionId": sessionID,
@@ -2943,7 +2943,7 @@ func TestTaskGetBackfillsArtifactScopeFromBridgeSession(t *testing.T) {
 	t.Setenv("BRIDGE_AUTH_TOKEN", "bridge-token")
 
 	server := NewServer()
-	start, rpcErr := server.handleRequest(shared.RPCRequest{
+	start, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "session.start",
 		Params: map[string]any{
 			"sessionId":        "session-openclaw-scope-backfill",
@@ -2969,7 +2969,7 @@ func TestTaskGetBackfillsArtifactScopeFromBridgeSession(t *testing.T) {
 		t.Fatalf("expected running start response, got %#v", start)
 	}
 
-	response, rpcErr := server.handleRequest(shared.RPCRequest{
+	response, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.tasks.get",
 		Params: map[string]any{
 			"runId":              shared.StringArg(start, "runId", ""),
@@ -3001,7 +3001,7 @@ func TestTaskGetCollectsTerminalArtifactsWithoutExportContract(t *testing.T) {
 	t.Setenv("BRIDGE_AUTH_TOKEN", "bridge-token")
 
 	server := NewServer()
-	start, rpcErr := server.handleRequest(shared.RPCRequest{
+	start, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "session.start",
 		Params: map[string]any{
 			"sessionId":        "session-openclaw-no-contract-collect",
@@ -3022,7 +3022,7 @@ func TestTaskGetCollectsTerminalArtifactsWithoutExportContract(t *testing.T) {
 		t.Fatalf("expected running start response, got %#v", start)
 	}
 
-	response, rpcErr := server.handleRequest(shared.RPCRequest{
+	response, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.tasks.get",
 		Params: map[string]any{
 			"runId":              shared.StringArg(start, "runId", ""),
