@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"errors"
 	"flag"
 	"fmt"
@@ -14,7 +15,10 @@ import (
 	"xworkmate-bridge/internal/shared"
 )
 
-func Serve(args []string) error {
+func Serve(ctx context.Context, args []string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	flags := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := flags.String(
 		"listen",
@@ -23,14 +27,41 @@ func Serve(args []string) error {
 	)
 	_ = flags.Parse(args)
 
+	unregisterMetrics, err := RegisterStabilityMetrics()
+	if err != nil {
+		return fmt.Errorf("register stability metrics: %w", err)
+	}
+	defer func() {
+		if err := unregisterMetrics(); err != nil {
+			log.Printf("level=warn component=telemetry event=metrics_unregister_failed error=%q", err)
+		}
+	}()
+
 	server := NewServer()
 	httpServer := newHTTPServer(strings.TrimSpace(*listen), server.Handler())
 
-	if err := httpServer.ListenAndServe(); err != nil &&
-		!errors.Is(err, http.ErrServerClosed) {
-		return fmt.Errorf("ACP server failed: %w", err)
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- httpServer.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		if err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("ACP server failed: %w", err)
+		}
+		return nil
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := httpServer.Shutdown(shutdownCtx); err != nil {
+			log.Printf("level=warn component=acp_server event=graceful_shutdown_failed error=%q", err)
+		}
+		if err := <-errCh; err != nil && !errors.Is(err, http.ErrServerClosed) {
+			return fmt.Errorf("ACP server failed: %w", err)
+		}
+		return nil
 	}
-	return nil
 }
 
 func newHTTPServer(addr string, handler http.Handler) *http.Server {

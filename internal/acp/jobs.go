@@ -13,6 +13,18 @@ import (
 	"time"
 
 	"xworkmate-bridge/internal/shared"
+	"xworkmate-bridge/internal/telemetry"
+)
+
+var (
+	jobWebhookHTTPClient = &http.Client{
+		Timeout:   30 * time.Second,
+		Transport: telemetry.WrapHTTPTransport(nil),
+	}
+	openClawToolsHTTPClient = &http.Client{
+		Timeout:   60 * time.Second,
+		Transport: telemetry.WrapHTTPTransport(nil),
+	}
 )
 
 const (
@@ -233,7 +245,7 @@ func (m *jobManager) sendWebhook(job *bridgeJob) {
 			break
 		}
 		req.Header.Set("Content-Type", "application/json")
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := jobWebhookHTTPClient.Do(req)
 		job.WebhookTries = attempt
 		if err == nil && resp != nil && resp.StatusCode >= 200 && resp.StatusCode < 300 {
 			job.WebhookSent = true
@@ -311,7 +323,7 @@ func (s *Server) invokeOpenClawTool(ctx context.Context, params map[string]any) 
 		if token := strings.TrimSpace(os.Getenv("OPENCLAW_TOOLS_TOKEN")); token != "" {
 			req.Header.Set("Authorization", bearerHeader(token))
 		}
-		response, err := http.DefaultClient.Do(req)
+		response, err := openClawToolsHTTPClient.Do(req)
 		if err != nil {
 			return nil, &shared.RPCError{Code: -32002, Message: err.Error()}
 		}

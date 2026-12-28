@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"xworkmate-bridge/internal/shared"
+	"xworkmate-bridge/internal/telemetry"
 )
 
 const (
@@ -23,7 +24,8 @@ var taskSessionProxyIDPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._:-]{
 
 func newAccountsSessionProxyClient() *http.Client {
 	return &http.Client{
-		Timeout: 30 * time.Second,
+		Timeout:   30 * time.Second,
+		Transport: telemetry.WrapHTTPTransport(nil),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

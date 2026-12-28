@@ -2,10 +2,13 @@ package service
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"time"
+
+	"xworkmate-bridge/internal/telemetry"
 )
 
 // Principal represents the server-verified caller identity returned by
@@ -36,13 +39,23 @@ func NewCredentialTokenAuthService(endpoint, serviceToken string) *CredentialTok
 	return &CredentialTokenAuthService{
 		endpoint:     strings.TrimSpace(endpoint),
 		serviceToken: strings.TrimSpace(serviceToken),
-		client:       &http.Client{Timeout: 5 * time.Second},
+		client: &http.Client{
+			Timeout:   5 * time.Second,
+			Transport: telemetry.WrapHTTPTransport(nil),
+		},
 	}
 }
 
 func (s *CredentialTokenAuthService) ResolveAuthorizationHeader(header string) (Principal, bool) {
+	return s.ResolveAuthorizationHeaderContext(context.Background(), header)
+}
+
+func (s *CredentialTokenAuthService) ResolveAuthorizationHeaderContext(ctx context.Context, header string) (Principal, bool) {
 	if s == nil || s.endpoint == "" || s.serviceToken == "" {
 		return Principal{}, false
+	}
+	if ctx == nil {
+		ctx = context.Background()
 	}
 	header = strings.TrimSpace(header)
 	if !strings.HasPrefix(strings.ToLower(header), "bearer ") {
@@ -56,7 +69,7 @@ func (s *CredentialTokenAuthService) ResolveAuthorizationHeader(header string) (
 	if err != nil {
 		return Principal{}, false
 	}
-	req, err := http.NewRequest(http.MethodPost, s.endpoint, bytes.NewReader(body))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, s.endpoint, bytes.NewReader(body))
 	if err != nil {
 		return Principal{}, false
 	}

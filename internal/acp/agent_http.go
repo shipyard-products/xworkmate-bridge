@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"xworkmate-bridge/internal/shared"
+	"xworkmate-bridge/internal/telemetry"
 )
 
 // Stateless forwarding of the shared agent task context to QMD.
@@ -57,7 +58,8 @@ var agentReadQueryParams = map[string][]string{
 
 func newQMDIngestClient() *http.Client {
 	return &http.Client{
-		Timeout: agentUpstreamTimeout,
+		Timeout:   agentUpstreamTimeout,
+		Transport: telemetry.WrapHTTPTransport(nil),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},
@@ -69,13 +71,13 @@ func newQMDIngestClient() *http.Client {
 // stream ends when the caller disconnects.
 func newQMDMCPClient() *http.Client {
 	return &http.Client{
-		Transport: &http.Transport{
+		Transport: telemetry.WrapHTTPTransport(&http.Transport{
 			Proxy:                 http.ProxyFromEnvironment,
 			DialContext:           (&net.Dialer{Timeout: 10 * time.Second}).DialContext,
 			ResponseHeaderTimeout: 60 * time.Second,
 			MaxIdleConnsPerHost:   16,
 			IdleConnTimeout:       90 * time.Second,
-		},
+		}),
 		CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
 		},

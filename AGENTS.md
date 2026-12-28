@@ -45,3 +45,16 @@ Notes:
 - Run `go build ./...` and verify compilation succeeds after every refactor.
 - After removing a source file, verify that no remaining file imports it or references its exported symbols.
 - Do not modify `*_test.go` files just to hide a production regression. When a requested behavior or protocol contract changes, update the nearest tests first or in the same change, and keep the assertions tied to the new contract.
+
+## Vendor-Neutral SDK & Telemetry Boundary
+
+1. **Forbidden vendor SDK boundary**: Do not introduce vendor-specific APM, telemetry, or feature-flag SDKs (including transitive linkage, dynamic imports, or wrapper shims) into `xworkmate-bridge`, `go.mod`, or its shipped binaries. All OpenTelemetry imports are confined to `internal/telemetry`.
+2. **Neutral contracts & switches**: Use OpenTelemetry SDK with OTLP (`grpc` or `http/protobuf`) and W3C `traceparent`/`tracestate`/`baggage` propagation. Telemetry is runtime default-off when no `OTEL_EXPORTER_OTLP_*ENDPOINT` variable is set or when `OTEL_SDK_DISABLED=true`, and supports compile-out via `go build -tags no_apm` (preserving no-op wrappers in `internal/telemetry/telemetry_noop.go`). `OTEL_EXPORTER_OTLP_METRICS_TEMPORALITY_PREFERENCE=delta` is supported for OTel Collector pipelines expecting delta temporality.
+3. **Supported artifacts**:
+   - Standard OTel-enabled binary: `go build .`
+   - Minimal compiled-out binary: `go build -tags no_apm .`
+4. **Mandatory verification**:
+   - Run `go vet ./... && go vet -tags no_apm ./...`
+   - Run `go test ./... -count=1 && go test -tags no_apm ./... -count=1`
+   - Compare both binaries built from the same clean checkout using `vendor-neutral-sdk-boundary/scripts/check_go_builds.py`
+5. **Independent rollback**: Setting `OTEL_SDK_DISABLED=true` or unsetting `OTEL_EXPORTER_OTLP_*ENDPOINT` disables OTLP export without affecting ACP RPC, WebSocket `/acp`, outbound forwarding, or feature-flag/traffic-lane rollbacks.

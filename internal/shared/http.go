@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"xworkmate-bridge/internal/telemetry"
 )
 
 var StandardWSUpgrader = websocket.Upgrader{
@@ -25,7 +27,7 @@ func ApplyCORS(w http.ResponseWriter, r *http.Request, allowedOrigins []string) 
 	headers := w.Header()
 	headers.Set("Access-Control-Allow-Origin", origin)
 	headers.Set("Access-Control-Allow-Methods", "POST, OPTIONS, GET")
-	headers.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept")
+	headers.Set("Access-Control-Allow-Headers", "Authorization, Content-Type, Accept, traceparent, tracestate, baggage")
 	headers.Set("Access-Control-Max-Age", "600")
 	headers.Add("Vary", "Origin")
 	headers.Add("Vary", "Access-Control-Request-Method")
@@ -87,6 +89,6 @@ func NewHTTPClient(timeout time.Duration) *http.Client {
 
 	return &http.Client{
 		Timeout:   timeout,
-		Transport: t,
+		Transport: telemetry.WrapHTTPTransport(t),
 	}
 }
