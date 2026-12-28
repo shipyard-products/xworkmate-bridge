@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -15,6 +16,7 @@ import (
 
 	"xworkmate-bridge/internal/service"
 	"xworkmate-bridge/internal/shared"
+	"xworkmate-bridge/internal/telemetry"
 )
 
 type rpcContextKey string
@@ -62,7 +64,9 @@ var httpSSEKeepaliveInterval = 20 * time.Second
 const openClawGatewayMaxNotificationBytes = 64 * 1024
 
 func (s *Server) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	inner := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		telemetry.RecordHTTPRoute(r.Context(), bridgeRoutePattern(r.URL.Path))
+
 		if strings.HasPrefix(r.URL.Path, agentAPIPrefix) {
 			s.handleAgentAPI(w, r)
 			return
@@ -110,6 +114,92 @@ func (s *Server) Handler() http.Handler {
 			http.NotFound(w, r)
 		}
 	})
+
+	return telemetry.WrapHTTPHandler(
+		inner,
+		"xworkmate-bridge",
+		func(r *http.Request) string { return bridgeRoutePattern(r.URL.Path) },
+	)
+}
+
+func bridgeRoutePattern(path string) string {
+	switch path {
+	case "/", "/api/ping", "/api/internal/task-runs/dispatch", "/acp/rpc", "/acp", "/gateway/openclaw", openClawArtifactDownloadPath:
+		return path
+	}
+	if strings.HasPrefix(path, "/acp-server/") {
+		return "/acp-server/*"
+	}
+	if strings.HasPrefix(path, agentAPIPrefix) {
+		switch path {
+		case agentIngestPath, agentCatalogPath, agentThreadsPath, agentMemoryPath, agentSyncPath, agentMCPPath:
+			return path
+		}
+		if agentBriefingPathPattern.MatchString(path) {
+			return "/api/v1/agent/threads/{threadId}/briefing"
+		}
+		return "/api/v1/agent/*"
+	}
+	if strings.HasPrefix(path, "/api/v1/") {
+		segments := strings.Split(strings.Trim(strings.TrimPrefix(path, "/api/v1/"), "/"), "/")
+		switch {
+		case len(segments) == 1 && segments[0] == "namespaces":
+			return "/api/v1/namespaces"
+		case len(segments) == 3 && segments[0] == "namespaces" && segments[2] == "sessions":
+			return "/api/v1/namespaces/{namespace}/sessions"
+		case len(segments) == 2 && segments[0] == "sessions":
+			return "/api/v1/sessions/{sessionId}"
+		case len(segments) == 3 && segments[0] == "sessions" && segments[2] == "events":
+			return "/api/v1/sessions/{sessionId}/events"
+		case len(segments) == 3 && segments[0] == "sessions" && segments[2] == "messages":
+			return "/api/v1/sessions/{sessionId}/messages"
+		case len(segments) == 5 && segments[0] == "sessions" && segments[2] == "runs" && segments[4] == "cancel":
+			return "/api/v1/sessions/{sessionId}/runs/{runId}/cancel"
+		default:
+			return "/api/v1/*"
+		}
+	}
+	return "/*"
+}
+
+func safeRPCMethodAttr(method string) string {
+	trimmed := strings.TrimSpace(method)
+	if trimmed == "" {
+		return "unknown"
+	}
+	if strings.HasPrefix(trimmed, "xworkmate.sync.") {
+		if slices.Contains(syncRPCMethods, trimmed) {
+			return trimmed
+		}
+		return "xworkmate.sync.*"
+	}
+	switch trimmed {
+	case "health",
+		"system.logs",
+		"acp.capabilities",
+		"session.start",
+		"session.message",
+		"session.cancel",
+		"session.close",
+		"xworkmate.routing.resolve",
+		"xworkmate.gateway.connect",
+		"xworkmate.gateway.request",
+		"xworkmate.gateway.disconnect",
+		"xworkmate.desktop.offer",
+		"xworkmate.desktop.ice",
+		"xworkmate.desktop.close",
+		"xworkmate.jobs.submit",
+		"xworkmate.jobs.get",
+		"xworkmate.jobs.list",
+		"xworkmate.jobs.stats",
+		"xworkmate.tasks.get",
+		"xworkmate.session.prepare",
+		"xworkmate.tasks.cancel",
+		"xworkmate.tools.invoke":
+		return trimmed
+	default:
+		return "unknown"
+	}
 }
 
 func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
@@ -231,6 +321,7 @@ func (s *Server) handleRPCWithTransform(
 		shared.WriteJSONError(w, nil, http.StatusBadRequest, -32700, err.Error())
 		return
 	}
+	telemetry.RecordRPCMethod(r.Context(), safeRPCMethodAttr(request.Method))
 	if transform != nil {
 		transformed, rpcErr := transform(request)
 		if rpcErr != nil {
@@ -627,7 +718,7 @@ func (s *Server) authorizeWithPrincipal(r *http.Request) (service.Principal, boo
 	}
 	authHeader := r.Header.Get("Authorization")
 	if credSvc, ok := s.authService.(*service.CredentialTokenAuthService); ok {
-		return credSvc.ResolveAuthorizationHeader(authHeader)
+		return credSvc.ResolveAuthorizationHeaderContext(r.Context(), authHeader)
 	}
 	if !s.authorized(r) {
 		return service.Principal{}, false
