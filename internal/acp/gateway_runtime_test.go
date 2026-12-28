@@ -23,30 +23,8 @@ func TestConfigureProductionOpenClawGatewayRuntimeUsesLongHandshakeWindows(
 	}
 }
 
-func TestResolveGatewayReportedRemoteAddressUsesBuiltInOpenClawEndpoint(t *testing.T) {
-	t.Parallel()
-
-	server := NewServer()
-
-	got := resolveGatewayReportedRemoteAddress(server, gatewayruntime.ConnectRequest{
-		Mode: "openclaw",
-		Endpoint: gatewayruntime.Endpoint{
-			Host: "127.0.0.1",
-			Port: 18789,
-			TLS:  false,
-		},
-	})
-
-	const want = "127.0.0.1:18789"
-	if got != want {
-		t.Fatalf("resolveGatewayReportedRemoteAddress() = %q, want %q", got, want)
-	}
-}
-
-func TestResolveGatewayReportedRemoteAddressNormalizesExplicitPublicRemoteHost(
-	t *testing.T,
-) {
-	t.Parallel()
+func TestResolveGatewayReportedRemoteAddressReturnsEmptyWithoutConfiguredURL(t *testing.T) {
+	t.Setenv("GATEWAY_RPC_URL", "")
 
 	server := NewServer()
 
@@ -59,7 +37,21 @@ func TestResolveGatewayReportedRemoteAddressNormalizesExplicitPublicRemoteHost(
 		},
 	})
 
-	const want = "127.0.0.1:18789"
+	if got != "" {
+		t.Fatalf("resolveGatewayReportedRemoteAddress() = %q, want empty when GATEWAY_RPC_URL unset", got)
+	}
+}
+
+func TestResolveGatewayReportedRemoteAddressUsesConfiguredGatewayURL(t *testing.T) {
+	t.Setenv("GATEWAY_RPC_URL", "wss://gateway.example.internal/ws")
+
+	server := NewServer()
+
+	got := resolveGatewayReportedRemoteAddress(server, gatewayruntime.ConnectRequest{
+		Mode: "openclaw",
+	})
+
+	const want = "gateway.example.internal:443"
 	if got != want {
 		t.Fatalf("resolveGatewayReportedRemoteAddress() = %q, want %q", got, want)
 	}

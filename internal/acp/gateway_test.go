@@ -38,7 +38,7 @@ func TestApplyProductionGatewayRoutingPreservesGatewayURLPath(t *testing.T) {
 	}
 }
 
-func TestApplyProductionGatewayRoutingDefaultsOpenClawEndpoint(t *testing.T) {
+func TestApplyProductionGatewayRoutingDoesNotFabricateLegacyEndpoint(t *testing.T) {
 	t.Setenv("GATEWAY_RPC_URL", "")
 	t.Setenv("BRIDGE_CONFIG_PATH", filepath.Join(t.TempDir(), "missing-config.yaml"))
 	server := NewServer()
@@ -48,14 +48,8 @@ func TestApplyProductionGatewayRoutingDefaultsOpenClawEndpoint(t *testing.T) {
 		gatewayruntime.ConnectRequest{Mode: "openclaw"},
 	)
 
-	if request.Endpoint.Host != "127.0.0.1" {
-		t.Fatalf("expected built-in gateway host, got %#v", request.Endpoint)
-	}
-	if request.Endpoint.Port != 18789 {
-		t.Fatalf("expected built-in gateway port, got %#v", request.Endpoint)
-	}
-	if request.Endpoint.TLS {
-		t.Fatalf("expected built-in gateway endpoint to use local plaintext, got %#v", request.Endpoint)
+	if request.Endpoint.Host != "" || request.Endpoint.Port != 0 || request.Endpoint.TLS {
+		t.Fatalf("expected unconfigured gateway endpoint to remain empty (no 127.0.0.1:18789 fallback), got %#v", request.Endpoint)
 	}
 }
 

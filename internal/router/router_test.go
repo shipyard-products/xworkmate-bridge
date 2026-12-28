@@ -181,3 +181,25 @@ func TestResolveGatewayProviderSelectsOpenClaw(t *testing.T) {
 		t.Fatalf("expected openclaw gateway provider, got %#v", result)
 	}
 }
+
+func TestResolveGatewayProviderDefaultsToDSH(t *testing.T) {
+	t.Setenv("BRIDGE_ROUTER_TYPE", "")
+	t.Setenv("ROUTER_TYPE", "")
+
+	resolver := Resolver{
+		SkillFinder:    skills.StaticFinder{},
+		SkillInstaller: nil,
+		MemoryService:  memory.Service{},
+	}
+
+	result := resolver.Resolve(Request{
+		Prompt: "search the web for latest news",
+	})
+
+	if result.ResolvedExecutionTarget != ExecutionTargetGateway {
+		t.Fatalf("expected gateway route, got %#v", result)
+	}
+	if result.ResolvedGatewayProviderID != GatewayProviderDSH {
+		t.Fatalf("expected default gateway provider to be dsh, got %#v", result)
+	}
+}

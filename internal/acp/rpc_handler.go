@@ -100,11 +100,7 @@ func (s *Server) handleSessionPrepare(ctx context.Context, params map[string]any
 		gatewayProvider = strings.TrimSpace(shared.StringArg(params, "resolvedGatewayProviderId", ""))
 	}
 	if gatewayProvider == "" {
-		if isDSHRouterEnabled() {
-			gatewayProvider = "dsh"
-		} else {
-			gatewayProvider = "openclaw"
-		}
+		gatewayProvider = "dsh"
 	}
 	if gatewayProvider == "dsh" || gatewayProvider == "dsbot" {
 		return map[string]any{
@@ -144,11 +140,7 @@ func (s *Server) handleTaskGet(ctx context.Context, params map[string]any, notif
 		gatewayProvider = strings.TrimSpace(shared.StringArg(params, "resolvedGatewayProviderId", ""))
 	}
 	if gatewayProvider == "" {
-		if isDSHRouterEnabled() {
-			gatewayProvider = "dsh"
-		} else {
-			gatewayProvider = "openclaw"
-		}
+		gatewayProvider = "dsh"
 	}
 	if gatewayProvider == "dsh" || gatewayProvider == "dsbot" {
 		if sess := s.findTaskSession(params); sess != nil {
@@ -846,11 +838,7 @@ func (s *Server) handleTaskCancel(ctx context.Context, params map[string]any, no
 		sess.mu.Unlock()
 	}
 	if gatewayProvider == "" {
-		if isDSHRouterEnabled() {
-			gatewayProvider = "dsh"
-		} else {
-			gatewayProvider = "openclaw"
-		}
+		gatewayProvider = "dsh"
 	}
 	if gatewayProvider == "dsh" || gatewayProvider == "dsbot" {
 		if compat, ok := s.providers[gatewayProvider]; ok {

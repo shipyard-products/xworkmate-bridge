@@ -73,7 +73,7 @@ func handleGatewayConnect(
 		},
 	}
 	if request.Mode == "" {
-		request.Mode = "openclaw"
+		request.Mode = "dsh"
 	}
 	request = applyProductionGatewayRouting(server, request)
 	usesBridgeIdentity := false
@@ -168,17 +168,13 @@ func (s *Server) gatewayStatusForSystemLogs() string {
 func withDefaultOpenClawGatewayEndpoint(
 	request gatewayruntime.ConnectRequest,
 ) gatewayruntime.ConnectRequest {
-	if !isOpenClawMode(request.Mode) {
+	// Never fabricate a hardcoded 127.0.0.1:18789 fallback for decommissioned
+	// OpenClaw. Only infer the standard scheme port when an explicit host is set.
+	if !isOpenClawMode(request.Mode) || strings.TrimSpace(request.Endpoint.Host) == "" {
 		return request
 	}
-	if strings.TrimSpace(request.Endpoint.Host) == "" {
-		request.Endpoint.Host = "127.0.0.1"
-	}
 	if request.Endpoint.Port <= 0 {
-		if strings.TrimSpace(request.Endpoint.Host) == "127.0.0.1" ||
-			strings.TrimSpace(request.Endpoint.Host) == "localhost" {
-			request.Endpoint.Port = 18789
-		} else if request.Endpoint.TLS {
+		if request.Endpoint.TLS {
 			request.Endpoint.Port = 443
 		} else {
 			request.Endpoint.Port = 80
@@ -256,11 +252,7 @@ func ensureProductionGatewayConnected(
 ) *shared.RPCError {
 	normalizedMode := strings.TrimSpace(strings.ToLower(mode))
 	if normalizedMode == "" {
-		if isDSHRouterEnabled() {
-			normalizedMode = "dsh"
-		} else {
-			normalizedMode = "openclaw"
-		}
+		normalizedMode = "dsh"
 	}
 	if normalizedMode == "dsh" || normalizedMode == "dsbot" {
 		return nil
@@ -281,11 +273,13 @@ func ensureProductionGatewayConnected(
 			ClientID:    "openclaw-macos",
 			Locale:      "en_US",
 			UserAgent:   "xworkmate-bridge",
-			Endpoint:    gatewayruntime.Endpoint{Host: "127.0.0.1", Port: 18789, TLS: false},
 			PackageInfo: gatewayruntime.PackageInfo{AppName: "XWorkmate Bridge", PackageName: "xworkmate-bridge", Version: "bridge", BuildNumber: "0"},
 			DeviceInfo:  gatewayruntime.DeviceInfo{Platform: "macos", DeviceFamily: "Mac", ModelIdentifier: "Mac14,5"},
 		},
 	)
+	if strings.TrimSpace(request.Endpoint.Host) == "" || request.Endpoint.Port <= 0 {
+		return &shared.RPCError{Code: -32002, Message: "GATEWAY_CONNECT_FAILED: GATEWAY_ENDPOINT_NOT_CONFIGURED"}
+	}
 	identity, deviceToken := bridgeGatewayOpenClawCredentials()
 	request.Identity = identity
 	request.Auth.DeviceToken = deviceToken
