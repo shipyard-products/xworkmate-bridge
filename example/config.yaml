@@ -9,7 +9,6 @@ upstream:
   codex_url: "ws://127.0.0.1:9001"
   gemini_url: "ws://127.0.0.1:8791"
   hermes_url: "ws://127.0.0.1:3920"
-  gateway_url: "ws://127.0.0.1:18789/"
   opencode_url: "ws://127.0.0.1:38992"
   # Official DSH path: WebSocket to `xworkmate-go-core adapter acp-agent`
   # which spawns `dsh --profile acp` (ACP stdio). Path must be /acp.
@@ -17,11 +16,6 @@ upstream:
   # Do not point at http://127.0.0.1:3000 or assume POST /rpc + GET /health.
   deepseek_harness_url: "ws://127.0.0.1:8795/acp"
   opencode_acp_url: "ws://127.0.0.1:8796"
-
-openclaw_gateway:
-  max_active: 5
-  max_queued: 20
-  queue_timeout: "10m"
 
 # Lightweight distributed bridge task router.
 # Public domains are ingress only. Bridge-to-bridge forwarding must use HTTP
@@ -39,7 +33,7 @@ distributed:
       zone: "global"
       public_base_url: "https://xworkmate-bridge.svc.plus"
       bridge_endpoint: "http://172.29.10.1:8787"
-      capabilities: ["openclaw", "codex"]
+      capabilities: ["dsh", "codex"]
     - id: "cn-xworkmate-bridge"
       role: "edge"
       zone: "cn"
@@ -55,7 +49,7 @@ distributed:
     #     target:
     #       selector:
     #         role: "executor"
-    #         capability: "openclaw"
+    #         capability: "dsh"
     #       strategy: "round_robin"
     # routes:
     #   - target_node_id: "worker-eu"

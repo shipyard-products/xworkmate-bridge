@@ -882,6 +882,7 @@ func TestHandleSessionPrepareFallsBackWhenGatewayMethodUnsupported(t *testing.T)
 		shared.RPCRequest{
 			Method: "xworkmate.session.prepare",
 			Params: map[string]any{
+				"gatewayProviderId":  "openclaw",
 				"openclawSessionKey": "thread-prepare",
 				"runId":              "run-prepare",
 				"workspaceDir":       "/remote/openclaw/workspace",

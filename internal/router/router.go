@@ -212,14 +212,7 @@ func resolveGatewayProvider(preferredGatewayProviderID string) string {
 	if providerID != "" {
 		return providerID
 	}
-	routerType := strings.ToLower(strings.TrimSpace(os.Getenv("BRIDGE_ROUTER_TYPE")))
-	if routerType == "" {
-		routerType = strings.ToLower(strings.TrimSpace(os.Getenv("ROUTER_TYPE")))
-	}
-	if routerType == "dsh" {
-		return GatewayProviderDSH
-	}
-	return GatewayProviderOpenClaw
+	return GatewayProviderDSH
 }
 
 func normalizeGatewayProvider(value string) string {

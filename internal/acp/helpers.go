@@ -522,7 +522,7 @@ func resolveGatewayReportedRemoteAddress(
 	}
 	gatewayURL := resolveURL(server.config.Upstream.GatewayURL, "GATEWAY_RPC_URL")
 	if gatewayURL == "" {
-		return "127.0.0.1:18789"
+		return ""
 	}
 	return publicEndpointAddressLabel(gatewayURL)
 }
