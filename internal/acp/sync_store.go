@@ -268,15 +268,42 @@ func safeJoin(base string, relParts ...string) (string, error) {
 	return joined, nil
 }
 
+// splitTenantScope validates either a single dedicated tenant segment
+// (`<tenantId>`) or a two-segment shared-tenant account scope
+// (`<sharedTenantId>/<accountId>`). Any traversal, empty segment, or 3+ depth
+// is rejected.
+func splitTenantScope(tenantScope string) ([]string, error) {
+	trimmed := strings.TrimSpace(tenantScope)
+	if trimmed == "" || strings.ContainsRune(trimmed, '\\') || strings.ContainsRune(trimmed, '\x00') {
+		return nil, fmt.Errorf("%w: invalid tenant scope %q", errInvalidPath, tenantScope)
+	}
+	parts := strings.Split(trimmed, "/")
+	if len(parts) < 1 || len(parts) > 2 {
+		return nil, fmt.Errorf("%w: invalid tenant scope depth %q", errInvalidPath, tenantScope)
+	}
+	cleaned := make([]string, 0, len(parts))
+	for _, p := range parts {
+		safe, err := sanitizeSegment(p)
+		if err != nil {
+			return nil, err
+		}
+		cleaned = append(cleaned, safe)
+	}
+	return cleaned, nil
+}
+
 func (s *SyncStore) tenantRoot(tenantID string) (string, error) {
-	safeTenant, err := sanitizeSegment(tenantID)
+	parts, err := splitTenantScope(tenantID)
 	if err != nil {
 		return "", err
 	}
 	if err := os.MkdirAll(s.root, 0o700); err != nil {
 		return "", err
 	}
-	dir, err := safeJoin(s.root, "tenants", safeTenant)
+	joinParts := make([]string, 0, 1+len(parts))
+	joinParts = append(joinParts, "tenants")
+	joinParts = append(joinParts, parts...)
+	dir, err := safeJoin(s.root, joinParts...)
 	if err != nil {
 		return "", err
 	}

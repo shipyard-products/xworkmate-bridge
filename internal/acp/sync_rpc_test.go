@@ -35,6 +35,12 @@ func newSyncTestServer(t *testing.T, quotas *SyncQuotas) (*Server, *httptest.Ser
 			_, _ = w.Write([]byte(`{"active":true,"accountId":"acc-b","tenantId":"tenantB","credentialId":"cred-b"}`))
 		case "tok-account-only-secret-999":
 			_, _ = w.Write([]byte(`{"active":true,"accountId":"acc-only-77","tenantId":"","credentialId":"cred-c"}`))
+		case "tok-shared-u1-secret-111111":
+			_, _ = w.Write([]byte(`{"active":true,"accountId":"user-uuid-1","tenantId":"svc-plus-xworkmate","credentialId":"cred-s1"}`))
+		case "tok-shared-u2-secret-222222":
+			_, _ = w.Write([]byte(`{"active":true,"accountId":"user-uuid-2","tenantId":"svc-plus-xworkmate","credentialId":"cred-s2"}`))
+		case "tok-shared-noacct-secret-33":
+			_, _ = w.Write([]byte(`{"active":true,"accountId":"","tenantId":"svc-plus-xworkmate","credentialId":"cred-s3"}`))
 		default:
 			_, _ = w.Write([]byte(`{"active":false}`))
 		}
@@ -422,4 +428,102 @@ func TestSyncRPCWorkspaceBackupMemoryProfileAndSecurityGates(t *testing.T) {
 
 	// Ensure unused service import check stays clean.
 	_ = service.Principal{}
+}
+
+func TestSyncRPCSharedTenantPerAccountIsolation(t *testing.T) {
+	srv, httpSrv := newSyncTestServer(t, nil)
+	tokU1 := "tok-shared-u1-secret-111111"
+	tokU2 := "tok-shared-u2-secret-222222"
+	tokNoAcct := "tok-shared-noacct-secret-33"
+
+	// 1. Shared tenant without accountId fails closed with -32001.
+	_, noAcctResp := callSyncRPC(t, httpSrv.URL, tokNoAcct, "xworkmate.sync.session.list", map[string]any{})
+	if code, _ := rpcErrorCode(noAcctResp); code != -32001 {
+		t.Fatalf("shared tenant without accountId expected -32001, got %d (%v)", code, noAcctResp)
+	}
+
+	// 2. User 1 pushes session, workspace manifest, profile, and memory.
+	_, p1 := callSyncRPC(t, httpSrv.URL, tokU1, "xworkmate.sync.session.push", map[string]any{
+		"sessionId": "shared-sess-1",
+		"title":     "User 1 Private Session",
+		"events":    []map[string]any{{"seq": 1, "type": "message", "content": "u1-only"}},
+	})
+	if code, _ := rpcErrorCode(p1); code != 0 {
+		t.Fatalf("u1 session.push failed: %v", p1)
+	}
+	if shared.AsMap(p1["result"])["tenantId"] != "svc-plus-xworkmate" {
+		t.Fatalf("expected public tenantId svc-plus-xworkmate, got %v", p1["result"])
+	}
+
+	// Verify on-disk path is isolated under tenants/svc-plus-xworkmate/user-uuid-1/sync/sessions/.
+	u1File := filepath.Join(srv.syncStore.root, "tenants", "svc-plus-xworkmate", "user-uuid-1", "sync", "sessions", "shared-sess-1.json")
+	if _, err := os.Stat(u1File); err != nil {
+		t.Fatalf("expected isolated u1 session file at %s: %v", u1File, err)
+	}
+
+	// 3. User 2 in the SAME shared tenant cannot list or pull User 1's session.
+	_, l2 := callSyncRPC(t, httpSrv.URL, tokU2, "xworkmate.sync.session.list", map[string]any{})
+	if code, _ := rpcErrorCode(l2); code != 0 {
+		t.Fatalf("u2 session.list failed: %v", l2)
+	}
+	sessions2, _ := shared.AsMap(l2["result"])["sessions"].([]any)
+	if len(sessions2) != 0 {
+		t.Fatalf("u2 must NOT see u1 sessions, got %v", sessions2)
+	}
+	_, pull2 := callSyncRPC(t, httpSrv.URL, tokU2, "xworkmate.sync.session.pull", map[string]any{
+		"sessionId": "shared-sess-1",
+	})
+	if code, _ := rpcErrorCode(pull2); code != -32004 {
+		t.Fatalf("u2 pulling u1 session expected -32004, got %d (%v)", code, pull2)
+	}
+
+	// 4. User 2 attempting params.tenantId override to u1's scope is rejected (-32003).
+	_, overrideResp := callSyncRPC(t, httpSrv.URL, tokU2, "xworkmate.sync.session.list", map[string]any{
+		"tenantId": "svc-plus-xworkmate/user-uuid-1",
+	})
+	if code, _ := rpcErrorCode(overrideResp); code != -32003 {
+		t.Fatalf("u2 cross-account scope override expected -32003, got %d (%v)", code, overrideResp)
+	}
+
+	// 5. User 2 can push the same sessionId without colliding with User 1.
+	_, p2 := callSyncRPC(t, httpSrv.URL, tokU2, "xworkmate.sync.session.push", map[string]any{
+		"sessionId": "shared-sess-1",
+		"title":     "User 2 Private Session",
+		"events":    []map[string]any{{"seq": 1, "type": "message", "content": "u2-only"}},
+	})
+	if code, _ := rpcErrorCode(p2); code != 0 {
+		t.Fatalf("u2 session.push failed: %v", p2)
+	}
+	if shared.AsMap(p2["result"])["revision"] != float64(1) {
+		t.Fatalf("u2 session must start at revision 1, got %v", p2["result"])
+	}
+
+	// 6. Shared-tenant memory namespace must be scoped to the caller's accountId.
+	_, memDeny := callSyncRPC(t, httpSrv.URL, tokU2, "xworkmate.sync.memory.push", map[string]any{
+		"namespace": "tenant:svc-plus-xworkmate:user:user-uuid-1",
+		"entries":   []map[string]any{{"id": "m-x", "text": "steal"}},
+	})
+	if code, _ := rpcErrorCode(memDeny); code != -32003 {
+		t.Fatalf("u2 accessing u1 memory namespace expected -32003, got %d (%v)", code, memDeny)
+	}
+	_, memOk := callSyncRPC(t, httpSrv.URL, tokU2, "xworkmate.sync.memory.push", map[string]any{
+		"namespace": "tenant:svc-plus-xworkmate:user:user-uuid-2",
+		"entries":   []map[string]any{{"id": "m-2", "text": "u2-mem"}},
+	})
+	if code, _ := rpcErrorCode(memOk); code != 0 {
+		t.Fatalf("u2 own memory.push failed: %v", memOk)
+	}
+	_, memPull := callSyncRPC(t, httpSrv.URL, tokU2, "xworkmate.sync.memory.pull", map[string]any{
+		"namespace": "tenant:svc-plus-xworkmate:user:user-uuid-2",
+	})
+	if shared.AsMap(memPull["result"])["exists"] != true {
+		t.Fatalf("u2 memory.pull expected exists=true, got %v", memPull)
+	}
+
+	// 7. splitTenantScope rejects traversal and 3+ segment scopes.
+	for _, bad := range []string{"../evil", "a/b/c", "a//b", "a/..", ""} {
+		if _, err := splitTenantScope(bad); err == nil {
+			t.Fatalf("splitTenantScope(%q) expected error, got nil", bad)
+		}
+	}
 }
