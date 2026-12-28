@@ -206,7 +206,7 @@ func TestDSHRoutingAndSessionExecution(t *testing.T) {
 	server := NewServer()
 
 	// 1. Test routing resolution defaults to dsh
-	resolveRes, err := server.handleRequest(shared.RPCRequest{
+	resolveRes, err := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.routing.resolve",
 		Params: map[string]any{
 			"taskPrompt":       "Build backend service",
@@ -240,7 +240,7 @@ func TestDSHRoutingAndSessionExecution(t *testing.T) {
 	notify := func(notification map[string]any) {
 		sessionEvents = append(sessionEvents, notification)
 	}
-	startRes, err := server.handleRequest(shared.RPCRequest{
+	startRes, err := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "session.start",
 		Params: map[string]any{
 			"sessionId":        "sess-dsh-run-1",

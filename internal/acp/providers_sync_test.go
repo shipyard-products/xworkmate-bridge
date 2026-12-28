@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -28,7 +29,7 @@ func TestCapabilitiesExposeBuiltInProductionProviderCatalog(t *testing.T) {
 	t.Setenv("BRIDGE_CONFIG_PATH", "../../example/config.yaml")
 
 	server := NewServer()
-	response, err := server.handleRequest(shared.RPCRequest{
+	response, err := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "acp.capabilities",
 		Params: map[string]any{},
 	}, nil)

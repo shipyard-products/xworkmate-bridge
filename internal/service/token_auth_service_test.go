@@ -47,3 +47,31 @@ func TestStaticTokenAuthServiceValidateAuthorizationHeaderAcceptsReviewToken(t *
 		t.Fatal("expected unconfigured review bearer header to be rejected")
 	}
 }
+
+func TestStaticTokenAuthServiceResolvePrincipalFailClosedByDefault(t *testing.T) {
+	t.Setenv("XWORKMATE_SYNC_DEV_TENANT_ID", "")
+	svc := NewStaticTokenAuthService("dev-token")
+	if p, ok := svc.ResolveAuthorizationHeader("Bearer dev-token"); ok || p.Active {
+		t.Fatalf("expected fail-closed principal without dev tenant, got %+v ok=%v", p, ok)
+	}
+
+	t.Setenv("XWORKMATE_SYNC_DEV_TENANT_ID", "dev-tenant-1")
+	p, ok := svc.ResolveAuthorizationHeader("Bearer dev-token")
+	if !ok || !p.Active || p.TenantID != "dev-tenant-1" || p.AccountID != "dev-tenant-1" {
+		t.Fatalf("expected env dev principal, got %+v ok=%v", p, ok)
+	}
+
+	if _, ok := svc.ResolveAuthorizationHeader("Bearer wrong"); ok {
+		t.Fatal("expected invalid token to fail closed even with dev tenant env")
+	}
+
+	explicit := NewStaticTokenAuthService("dev-token").WithDevPrincipal(Principal{
+		Active:    true,
+		AccountID: "acc-dev",
+		TenantID:  "tenant-dev",
+	})
+	ep, ok := explicit.ResolveAuthorizationHeader("Bearer dev-token")
+	if !ok || ep.TenantID != "tenant-dev" || ep.AccountID != "acc-dev" {
+		t.Fatalf("expected explicit dev principal, got %+v ok=%v", ep, ok)
+	}
+}

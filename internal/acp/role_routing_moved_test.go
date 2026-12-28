@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"testing"
 
 	"xworkmate-bridge/internal/shared"
@@ -16,7 +17,7 @@ func TestRoleRoutedACPTurnsAreRejectedAsMoved(t *testing.T) {
 		{"roleMode": "auto"},
 		{"role": "engineer", "roleMode": "manual", "roleModel": "gpt-6.1-sol"},
 	} {
-		result, rpcErr := server.handleRequest(shared.RPCRequest{
+		result, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 			ID:     "role-turn",
 			Method: "session.start",
 			Params: map[string]any{"sessionId": "s-role", "threadId": "s-role", "taskPrompt": "fix it", "routing": routing},
@@ -31,7 +32,7 @@ func TestRoleRoutedACPTurnsAreRejectedAsMoved(t *testing.T) {
 			t.Fatalf("routing %v: Bridge must not report a role selection: %v", routing, result)
 		}
 	}
-	resolved, rpcErr := server.handleRequest(shared.RPCRequest{ID: "resolve", Method: "xworkmate.routing.resolve", Params: map[string]any{"routing": map[string]any{"role": "engineer"}}}, nil)
+	resolved, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{ID: "resolve", Method: "xworkmate.routing.resolve", Params: map[string]any{"routing": map[string]any{"role": "engineer"}}}, nil)
 	if rpcErr != nil || resolved["unavailableCode"] != unavailableRoleRoutingMoved {
 		t.Fatalf("routing.resolve: %v %v", resolved, rpcErr)
 	}
@@ -39,7 +40,7 @@ func TestRoleRoutedACPTurnsAreRejectedAsMoved(t *testing.T) {
 
 func TestCapabilitiesNoLongerAdvertiseRoleRoutingOrPermissionRelay(t *testing.T) {
 	server := NewServer()
-	capabilities, rpcErr := server.handleRequest(shared.RPCRequest{ID: "caps", Method: "acp.capabilities"}, nil)
+	capabilities, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{ID: "caps", Method: "acp.capabilities"}, nil)
 	if rpcErr != nil {
 		t.Fatal(rpcErr)
 	}
@@ -49,7 +50,7 @@ func TestCapabilitiesNoLongerAdvertiseRoleRoutingOrPermissionRelay(t *testing.T)
 		}
 	}
 	for _, method := range []string{"xworkmate.permissions.respond", "xworkmate.permissions.list"} {
-		if _, rpcErr := server.handleRequest(shared.RPCRequest{ID: method, Method: method, Params: map[string]any{"sessionId": "s"}}, nil); rpcErr == nil {
+		if _, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{ID: method, Method: method, Params: map[string]any{"sessionId": "s"}}, nil); rpcErr == nil {
 			t.Fatalf("%s must no longer be served", method)
 		}
 	}

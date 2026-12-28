@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -270,7 +271,7 @@ func TestTaskGetArtifactExportReceivesRequiredArtifactExtensions(t *testing.T) {
 	t.Setenv("BRIDGE_AUTH_TOKEN", "bridge-token")
 
 	server := NewServer()
-	start, rpcErr := server.handleRequest(shared.RPCRequest{
+	start, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "session.start",
 		Params: map[string]any{
 			"sessionId":        "session-export-required-exts",
@@ -292,7 +293,7 @@ func TestTaskGetArtifactExportReceivesRequiredArtifactExtensions(t *testing.T) {
 	if rpcErr != nil {
 		t.Fatalf("expected running task handle, got rpc error: %#v", rpcErr)
 	}
-	response, rpcErr := server.handleRequest(shared.RPCRequest{
+	response, rpcErr := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "xworkmate.tasks.get",
 		Params: map[string]any{
 			"sessionId":                  shared.StringArg(start, "sessionId", ""),

@@ -1,6 +1,7 @@
 package acp
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -104,7 +105,7 @@ func TestOfficialDSHACPSessionStartAndMessage(t *testing.T) {
 	}
 
 	workdir := t.TempDir()
-	start, err := server.handleRequest(shared.RPCRequest{
+	start, err := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "session.start",
 		Params: map[string]any{
 			"sessionId":        "contract-sess-1",
@@ -135,7 +136,7 @@ func TestOfficialDSHACPSessionStartAndMessage(t *testing.T) {
 		}
 	}
 
-	message, err := server.handleRequest(shared.RPCRequest{
+	message, err := server.handleRequest(context.Background(), shared.RPCRequest{
 		Method: "session.message",
 		Params: map[string]any{
 			"sessionId":        "contract-sess-1",
