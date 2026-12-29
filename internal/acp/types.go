@@ -118,6 +118,7 @@ type Server struct {
 	localSessionOnce      sync.Once
 	localSessionStore     *localSessionStore
 	syncStore             *SyncStore
+	envSyncStore          EnvSyncStore
 	qmdIngestAPIURL       string
 	qmdIngestToken        string
 	qmdIngestClient       *http.Client

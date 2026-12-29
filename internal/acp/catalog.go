@@ -21,10 +21,15 @@ func (c *CapabilityCatalog) Get() map[string]any {
 		"enabled": true,
 		"methods": append([]string(nil), syncRPCMethods...),
 	}
+	envSyncCap := map[string]any{
+		"enabled": true,
+		"methods": append([]string(nil), envRPCMethods...),
+	}
 	result := map[string]any{
 		"singleAgent":               true,
 		"multiAgent":                false,
 		"sync":                      syncCap,
+		"envSync":                   envSyncCap,
 		"providerCatalog":           append([]any(nil), c.ProviderCatalog...),
 		"gatewayProviders":          append([]any(nil), c.GatewayProviders...),
 		"availableExecutionTargets": append([]any(nil), c.AvailableExecutionTargets...),
@@ -34,6 +39,7 @@ func (c *CapabilityCatalog) Get() map[string]any {
 		"single_agent":              true,
 		"multi_agent":               false,
 		"sync":                      syncCap,
+		"envSync":                   envSyncCap,
 		"providerCatalog":           append([]any(nil), c.ProviderCatalog...),
 		"gatewayProviders":          append([]any(nil), c.GatewayProviders...),
 		"availableExecutionTargets": append([]any(nil), c.AvailableExecutionTargets...),
