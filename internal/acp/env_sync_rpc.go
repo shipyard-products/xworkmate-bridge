@@ -18,6 +18,7 @@ var envRPCMethods = []string{
 	"xworkmate.env.desired.get",
 	"xworkmate.env.desired.upsert",
 	"xworkmate.env.reconcile.plan",
+	"xworkmate.env.quota.get",
 }
 
 func (s *Server) getEnvSyncStore() (EnvSyncStore, *shared.RPCError) {
@@ -369,6 +370,27 @@ func (s *Server) handleEnvRPC(ctx context.Context, method string, params map[str
 			"tenantId":  identity.TenantID,
 			"accountId": identity.AccountID,
 			"plan":      plan,
+		}, nil
+
+	case "xworkmate.env.quota.get":
+		resolvedTenant, tErr := resolveAuthenticatedTenant(ctx, params)
+		if tErr != nil {
+			return nil, tErr
+		}
+		report, err := s.computeAccountQuotaReport(ctx, resolvedTenant.storageScope, identity)
+		if err != nil {
+			return nil, mapEnvSyncError(err)
+		}
+		return map[string]any{
+			"ok":            true,
+			"tenantId":      report.TenantID,
+			"accountId":     report.AccountID,
+			"tier":          report.Tier,
+			"enforce":       report.Enforce,
+			"retentionDays": report.RetentionDays,
+			"hot":           report.Hot,
+			"archive":       report.Archive,
+			"prunableItems": report.PrunableItems,
 		}, nil
 
 	default:

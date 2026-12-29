@@ -146,6 +146,23 @@ func mapSyncStoreError(err error) *shared.RPCError {
 	if err == nil {
 		return nil
 	}
+	var acctQuota *ErrAccountQuotaExceeded
+	if errors.As(err, &acctQuota) {
+		return &shared.RPCError{
+			Code:    RPCErrCodeQuotaExceeded,
+			Message: acctQuota.Error(),
+			Data: map[string]any{
+				"errorCode":      "quota_exceeded",
+				"httpStatus":     413,
+				"bucket":         acctQuota.Bucket,
+				"tier":           acctQuota.Tier,
+				"usedBytes":      acctQuota.UsedBytes,
+				"limitBytes":     acctQuota.LimitBytes,
+				"requestedBytes": acctQuota.RequestedBytes,
+				"prunableItems":  acctQuota.PrunableItems,
+			},
+		}
+	}
 	var conflict *ErrSyncConflict
 	if errors.As(err, &conflict) {
 		return &shared.RPCError{
@@ -376,6 +393,10 @@ func (s *Server) handleSyncRPC(ctx context.Context, method string, params map[st
 		} else if plain, ok := params["content"].(string); ok {
 			content = []byte(plain)
 		}
+		replacing := existingWorkspaceFileSize(store.root, storageScope, workspaceID, relPath)
+		if err := s.enforceStorageQuotaBeforeWrite(ctx, resolvedTenant, "hot", int64(len(content)), replacing); err != nil {
+			return nil, mapSyncStoreError(err)
+		}
 		shaHex, updatedAt, err := store.PutWorkspaceFile(storageScope, workspaceID, relPath, content, shared.StringArg(params, "sha256", ""), rawBearer)
 		if err != nil {
 			return nil, mapSyncStoreError(err)
@@ -416,6 +437,10 @@ func (s *Server) handleSyncRPC(ctx context.Context, method string, params map[st
 		content, err := decodeBase64Payload(shared.StringArg(params, "contentBase64", ""))
 		if err != nil {
 			return nil, &shared.RPCError{Code: -32602, Message: err.Error()}
+		}
+		replacing := existingBackupFileSize(store.root, storageScope, dateStr, filename)
+		if err := s.enforceStorageQuotaBeforeWrite(ctx, resolvedTenant, "archive", int64(len(content)), replacing); err != nil {
+			return nil, mapSyncStoreError(err)
 		}
 		shaHex, updatedAt, err := store.PushBackup(storageScope, dateStr, filename, content, shared.StringArg(params, "sha256", ""), rawBearer)
 		if err != nil {
