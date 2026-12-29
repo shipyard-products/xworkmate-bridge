@@ -173,6 +173,12 @@ func safeRPCMethodAttr(method string) string {
 		}
 		return "xworkmate.sync.*"
 	}
+	if strings.HasPrefix(trimmed, "xworkmate.env.") {
+		if slices.Contains(envRPCMethods, trimmed) {
+			return trimmed
+		}
+		return "xworkmate.env.*"
+	}
 	switch trimmed {
 	case "health",
 		"system.logs",
