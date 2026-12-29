@@ -608,11 +608,7 @@ func ComputeEnvReconcilePlan(
 
 	for _, ds := range effectiveDesired.Skills {
 		if _, ok := targetSkills[ds.ID]; !ok {
-			plan.MissingSkills = append(plan.MissingSkills, EnvReconcileMissingSkill{
-				ID:      ds.ID,
-				Version: ds.Version,
-				Source:  ds.Source,
-			})
+			plan.MissingSkills = append(plan.MissingSkills, EnvReconcileMissingSkill(ds))
 		}
 	}
 
@@ -631,10 +627,7 @@ func ComputeEnvReconcilePlan(
 	for _, dsr := range effectiveDesired.SecretRefs {
 		cur, ok := targetRefs[dsr.Key]
 		if !ok || !cur.Configured {
-			plan.MissingSecretRefs = append(plan.MissingSecretRefs, EnvReconcileMissingSecretRef{
-				Key:       dsr.Key,
-				VaultPath: dsr.VaultPath,
-			})
+			plan.MissingSecretRefs = append(plan.MissingSecretRefs, EnvReconcileMissingSecretRef(dsr))
 		}
 	}
 
