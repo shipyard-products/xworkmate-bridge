@@ -119,6 +119,7 @@ type Server struct {
 	localSessionStore     *localSessionStore
 	syncStore             *SyncStore
 	envSyncStore          EnvSyncStore
+	vaultBroker           VaultBroker
 	qmdIngestAPIURL       string
 	qmdIngestToken        string
 	qmdIngestClient       *http.Client

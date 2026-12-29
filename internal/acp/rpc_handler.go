@@ -25,6 +25,9 @@ func (s *Server) handleRequest(ctx context.Context, request shared.RPCRequest, n
 	if strings.HasPrefix(method, "xworkmate.env.") {
 		return s.handleEnvRPC(ctx, method, request.Params)
 	}
+	if strings.HasPrefix(method, "xworkmate.vault.") {
+		return s.handleVaultRPC(ctx, method, request.Params)
+	}
 
 	switch method {
 	case "health":
