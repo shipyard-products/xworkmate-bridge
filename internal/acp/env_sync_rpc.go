@@ -15,6 +15,9 @@ var envRPCMethods = []string{
 	"xworkmate.env.snapshot.push",
 	"xworkmate.env.snapshot.list",
 	"xworkmate.env.diff.get",
+	"xworkmate.env.desired.get",
+	"xworkmate.env.desired.upsert",
+	"xworkmate.env.reconcile.plan",
 }
 
 func (s *Server) getEnvSyncStore() (EnvSyncStore, *shared.RPCError) {
@@ -103,6 +106,10 @@ func mapEnvSyncError(err error) *shared.RPCError {
 		return &shared.RPCError{Code: -32602, Message: err.Error(), Data: map[string]any{"errorCode": "credentialed_git_remote"}}
 	case errors.Is(err, errInvalidEnvInventory):
 		return &shared.RPCError{Code: -32602, Message: err.Error(), Data: map[string]any{"errorCode": "invalid_inventory"}}
+	case errors.Is(err, errInvalidDesiredProfile):
+		return &shared.RPCError{Code: -32602, Message: err.Error(), Data: map[string]any{"errorCode": "invalid_desired_profile"}}
+	case errors.Is(err, errInvalidReconcilePlan):
+		return &shared.RPCError{Code: -32602, Message: err.Error(), Data: map[string]any{"errorCode": "invalid_reconcile_plan"}}
 	default:
 		return mapSyncStoreError(err)
 	}
@@ -198,6 +205,170 @@ func (s *Server) handleEnvRPC(ctx context.Context, method string, params map[str
 			"accountId": identity.AccountID,
 			"miseDir":   miseDir,
 			"diff":      diff,
+		}, nil
+
+	case "xworkmate.env.desired.get":
+		stored, exists, err := store.GetDesiredEnvProfile(ctx, identity)
+		if err != nil {
+			return nil, mapEnvSyncError(err)
+		}
+		if !exists {
+			empty := emptyDesiredProfile()
+			return map[string]any{
+				"ok":            true,
+				"exists":        false,
+				"tenantId":      identity.TenantID,
+				"accountId":     identity.AccountID,
+				"schemaVersion": empty.SchemaVersion,
+				"revision":      int64(0),
+				"updatedAt":     "",
+				"tools":         empty.Tools,
+				"skills":        empty.Skills,
+				"plugins":       empty.Plugins,
+				"secretRefs":    empty.SecretRefs,
+			}, nil
+		}
+		decoded, err := decodeDesiredProfileYAML(stored.DesiredYAML)
+		if err != nil {
+			return nil, mapEnvSyncError(fmt.Errorf("%w: corrupt stored profile: %v", errInvalidDesiredProfile, err))
+		}
+		return map[string]any{
+			"ok":                true,
+			"exists":            true,
+			"tenantId":          identity.TenantID,
+			"accountId":         identity.AccountID,
+			"schemaVersion":     decoded.SchemaVersion,
+			"revision":          stored.Revision,
+			"checksumSha256":    stored.ChecksumSHA256,
+			"updatedByDeviceId": stored.UpdatedByDeviceID,
+			"createdAt":         stored.CreatedAt,
+			"updatedAt":         stored.UpdatedAt,
+			"desiredYaml":       stored.DesiredYAML,
+			"tools":             decoded.Tools,
+			"skills":            decoded.Skills,
+			"plugins":           decoded.Plugins,
+			"secretRefs":        decoded.SecretRefs,
+		}, nil
+
+	case "xworkmate.env.desired.upsert":
+		rawDesired := shared.AsMap(params["desired"])
+		if rawDesired == nil {
+			return nil, &shared.RPCError{
+				Code:    -32602,
+				Message: "invalid desired-env profile: params.desired object is required",
+				Data:    map[string]any{"errorCode": "invalid_desired_profile"},
+			}
+		}
+		decoded, yamlStr, err := ValidateAndNormalizeEnvDesiredProfile(rawDesired, rawBearer)
+		if err != nil {
+			return nil, mapEnvSyncError(err)
+		}
+		expectedRev := optionalInt64Param(params, "expectedRevision")
+		deviceID := strings.TrimSpace(shared.StringArg(params, "deviceId", ""))
+		if deviceID != "" {
+			if sanitized, err := sanitizeSegment(deviceID); err != nil {
+				return nil, &shared.RPCError{
+					Code:    -32602,
+					Message: "invalid desired-env profile: invalid deviceId",
+					Data:    map[string]any{"errorCode": "invalid_desired_profile"},
+				}
+			} else {
+				deviceID = sanitized
+			}
+		}
+		stored, err := store.PutDesiredEnvProfile(ctx, identity, yamlStr, expectedRev, deviceID)
+		if err != nil {
+			return nil, mapEnvSyncError(err)
+		}
+		return map[string]any{
+			"ok":                true,
+			"tenantId":          identity.TenantID,
+			"accountId":         identity.AccountID,
+			"schemaVersion":     decoded.SchemaVersion,
+			"revision":          stored.Revision,
+			"sizeBytes":         stored.SizeBytes,
+			"checksumSha256":    stored.ChecksumSHA256,
+			"updatedByDeviceId": stored.UpdatedByDeviceID,
+			"createdAt":         stored.CreatedAt,
+			"updatedAt":         stored.UpdatedAt,
+			"desiredYaml":       stored.DesiredYAML,
+			"tools":             decoded.Tools,
+			"skills":            decoded.Skills,
+			"plugins":           decoded.Plugins,
+			"secretRefs":        decoded.SecretRefs,
+		}, nil
+
+	case "xworkmate.env.reconcile.plan":
+		targetEdition := strings.TrimSpace(shared.StringArg(params, "targetEdition", ""))
+		if targetEdition == "" {
+			targetEdition = EnvEditionCloudWeb
+		}
+		if targetEdition != EnvEditionDesktop && targetEdition != EnvEditionCloudWeb {
+			return nil, &shared.RPCError{
+				Code:    -32602,
+				Message: "invalid reconcile plan request: targetEdition must be desktop or cloud-web",
+				Data:    map[string]any{"errorCode": "invalid_reconcile_plan"},
+			}
+		}
+		targetSnap, hasTarget, err := store.GetLatestEnvSnapshotByEdition(ctx, identity, targetEdition)
+		if err != nil {
+			return nil, mapEnvSyncError(err)
+		}
+		var targetPtr *StoredEnvSnapshot
+		if hasTarget {
+			targetPtr = &targetSnap
+		}
+
+		platform := strings.ToLower(strings.TrimSpace(shared.StringArg(params, "platform", "")))
+		if platform == "" {
+			if hasTarget && targetSnap.Platform != "" {
+				platform = strings.ToLower(strings.TrimSpace(targetSnap.Platform))
+			} else if targetEdition == EnvEditionCloudWeb {
+				platform = EnvPlatformLinux
+			} else {
+				platform = EnvPlatformDarwin
+			}
+		}
+
+		storedDesired, hasDesired, err := store.GetDesiredEnvProfile(ctx, identity)
+		if err != nil {
+			return nil, mapEnvSyncError(err)
+		}
+		var desiredPtr *EnvDesiredProfileV1
+		var desiredRev int64
+		if hasDesired && storedDesired.Revision > 0 {
+			decoded, err := decodeDesiredProfileYAML(storedDesired.DesiredYAML)
+			if err != nil {
+				return nil, mapEnvSyncError(fmt.Errorf("%w: corrupt stored profile: %v", errInvalidDesiredProfile, err))
+			}
+			desiredPtr = &decoded
+			desiredRev = storedDesired.Revision
+		}
+
+		var peerPtr *StoredEnvSnapshot
+		if desiredPtr == nil {
+			peerEdition := EnvEditionDesktop
+			if targetEdition == EnvEditionDesktop {
+				peerEdition = EnvEditionCloudWeb
+			}
+			peerSnap, hasPeer, err := store.GetLatestEnvSnapshotByEdition(ctx, identity, peerEdition)
+			if err != nil {
+				return nil, mapEnvSyncError(err)
+			}
+			if hasPeer {
+				peerPtr = &peerSnap
+			}
+		}
+
+		plan, err := ComputeEnvReconcilePlan(identity, targetEdition, platform, desiredPtr, desiredRev, targetPtr, peerPtr)
+		if err != nil {
+			return nil, mapEnvSyncError(err)
+		}
+		return map[string]any{
+			"ok":        true,
+			"tenantId":  identity.TenantID,
+			"accountId": identity.AccountID,
+			"plan":      plan,
 		}, nil
 
 	default:
