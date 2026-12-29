@@ -25,11 +25,16 @@ func (c *CapabilityCatalog) Get() map[string]any {
 		"enabled": true,
 		"methods": append([]string(nil), envRPCMethods...),
 	}
+	vaultCap := map[string]any{
+		"enabled": isVaultUserKVEnabled(),
+		"methods": append([]string(nil), vaultRPCMethods...),
+	}
 	result := map[string]any{
 		"singleAgent":               true,
 		"multiAgent":                false,
 		"sync":                      syncCap,
 		"envSync":                   envSyncCap,
+		"vaultUserKV":               vaultCap,
 		"providerCatalog":           append([]any(nil), c.ProviderCatalog...),
 		"gatewayProviders":          append([]any(nil), c.GatewayProviders...),
 		"availableExecutionTargets": append([]any(nil), c.AvailableExecutionTargets...),
@@ -40,6 +45,7 @@ func (c *CapabilityCatalog) Get() map[string]any {
 		"multi_agent":               false,
 		"sync":                      syncCap,
 		"envSync":                   envSyncCap,
+		"vaultUserKV":               vaultCap,
 		"providerCatalog":           append([]any(nil), c.ProviderCatalog...),
 		"gatewayProviders":          append([]any(nil), c.GatewayProviders...),
 		"availableExecutionTargets": append([]any(nil), c.AvailableExecutionTargets...),

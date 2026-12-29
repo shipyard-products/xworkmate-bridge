@@ -179,6 +179,12 @@ func safeRPCMethodAttr(method string) string {
 		}
 		return "xworkmate.env.*"
 	}
+	if strings.HasPrefix(trimmed, "xworkmate.vault.") {
+		if slices.Contains(vaultRPCMethods, trimmed) {
+			return trimmed
+		}
+		return "xworkmate.vault.*"
+	}
 	switch trimmed {
 	case "health",
 		"system.logs",
@@ -417,6 +423,10 @@ func (s *Server) handleRPCWithTransform(
 			streamWriter.done()
 			return
 		}
+		if strings.HasPrefix(strings.TrimSpace(request.Method), "xworkmate.vault.") {
+			w.Header().Set("Cache-Control", "no-store")
+			w.Header().Set("Pragma", "no-cache")
+		}
 		w.WriteHeader(http.StatusOK)
 		_ = json.NewEncoder(w).Encode(envelope)
 		return
@@ -428,6 +438,10 @@ func (s *Server) handleRPCWithTransform(
 		streamWriter.write(shared.ResultEnvelope(request.ID, response))
 		streamWriter.done()
 		return
+	}
+	if strings.HasPrefix(strings.TrimSpace(request.Method), "xworkmate.vault.") {
+		w.Header().Set("Cache-Control", "no-store")
+		w.Header().Set("Pragma", "no-cache")
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
