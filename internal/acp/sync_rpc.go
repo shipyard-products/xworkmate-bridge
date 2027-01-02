@@ -188,6 +188,8 @@ func mapSyncStoreError(err error) *shared.RPCError {
 		return &shared.RPCError{Code: -32602, Message: err.Error(), Data: map[string]any{"errorCode": "checksum_mismatch"}}
 	case errors.Is(err, errInvalidPath):
 		return &shared.RPCError{Code: -32602, Message: err.Error(), Data: map[string]any{"errorCode": "invalid_path"}}
+	case errors.Is(err, errInvalidEvent):
+		return &shared.RPCError{Code: -32602, Message: err.Error(), Data: map[string]any{"errorCode": "invalid_event"}}
 	default:
 		return &shared.RPCError{Code: -32000, Message: fmt.Sprintf("sync store error: %v", err)}
 	}

@@ -488,6 +488,9 @@ func (s *SyncStore) PushSession(tenantID, sessionID, title string, metadata map[
 	if expectedRevision != nil && existing.Revision != *expectedRevision {
 		return StoredSyncSession{}, &ErrSyncConflict{ServerRevision: existing.Revision, UpdatedAt: existing.UpdatedAt}
 	}
+	if err := ValidateCanonicalSyncEvents(events); err != nil {
+		return StoredSyncSession{}, err
+	}
 
 	// Normalize event sequence numbers monotonically.
 	var firstSeq, lastSeq int64
